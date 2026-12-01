@@ -1,6 +1,6 @@
 use std::{fs, ops::RangeInclusive};
 
-use anyhow::{bail, Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use chrono::{Datelike, Local};
 use clap::{Parser, Subcommand};
 
@@ -133,7 +133,7 @@ fn download_input(day: u32) -> Result<()> {
         .context("decoding response body as text")?;
 
     let path = format!("inputs/day{day:02}.txt");
-    fs::write(&path, text).context("writing input to file")?;
-    println!("Successfully downloaded input to {}", &path);
+    fs::write(&path, text.trim_end_matches('\n')).context("writing input to file")?;
+    println!("Successfully downloaded input to {path}");
     Ok(())
 }
