@@ -32,7 +32,13 @@ impl Day for Day01 {
 
     type Output2 = usize;
 
-    fn part_2(_input: &Self::Input) -> Self::Output2 {
-        unimplemented!("part_2")
+    fn part_2(input: &Self::Input) -> Self::Output2 {
+        let counts = input.iter().counts();
+        counts
+            .into_iter()
+            .sorted_unstable_by_key(|(_, v)| *v)
+            .take(3)
+            .map(|(k, _)| *k)
+            .product()
     }
 }
