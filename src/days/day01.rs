@@ -1,4 +1,4 @@
-use std::cmp::Reverse;
+use std::{cmp::Reverse, collections::HashMap};
 
 use itertools::Itertools;
 use winnow::{
@@ -8,6 +8,19 @@ use winnow::{
 };
 
 use crate::days::Day;
+
+fn answer<K, F>(counts: HashMap<&usize, usize>, by_key: F) -> usize
+where
+    K: Ord,
+    F: FnMut(&(&usize, usize)) -> K,
+{
+    counts
+        .into_iter()
+        .sorted_unstable_by_key(by_key)
+        .take(3)
+        .map(|(k, _)| *k)
+        .product()
+}
 
 pub struct Day01;
 
@@ -22,23 +35,13 @@ impl Day for Day01 {
 
     fn part_1(input: &Self::Input) -> Self::Output1 {
         let counts = input.iter().counts();
-        counts
-            .into_iter()
-            .sorted_unstable_by_key(|(_, v)| Reverse(*v))
-            .take(3)
-            .map(|(k, _)| *k)
-            .product()
+        answer(counts, |(_, count)| Reverse(*count))
     }
 
     type Output2 = usize;
 
     fn part_2(input: &Self::Input) -> Self::Output2 {
         let counts = input.iter().counts();
-        counts
-            .into_iter()
-            .sorted_unstable_by_key(|(_, v)| *v)
-            .take(3)
-            .map(|(k, _)| *k)
-            .product()
+        answer(counts, |(_, count)| *count)
     }
 }
