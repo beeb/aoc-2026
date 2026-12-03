@@ -8,5 +8,6 @@ anyhow = "1.0.93"
 chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
 itertools = "0.15"
+pathfinding = "4.17.0"
 ureq = "3.1.4"
 winnow = "1"
