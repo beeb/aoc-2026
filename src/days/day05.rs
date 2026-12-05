@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use itertools::{Itertools, repeat_n};
 use winnow::{
@@ -10,7 +10,7 @@ use winnow::{
 
 use crate::days::Day;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Append(AppendButton),
     Op(OperationButton),
@@ -21,17 +21,18 @@ pub enum Button {
 
 impl Button {
     fn apply(&self, screen: usize) -> usize {
-        match self {
+        let new = match self {
             Button::Append(b) => b.apply(screen),
             Button::Op(b) => b.apply(screen),
             Button::Repl(b) => b.apply(screen),
             Button::Oct(_) => OctalButton::apply(screen),
             Button::Bksp(_) => BackspaceButton::apply(screen),
-        }
+        };
+        if new > 9999 { screen } else { new }
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppendButton(usize);
 
 impl AppendButton {
@@ -40,13 +41,13 @@ impl AppendButton {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
     Mul,
     Div,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OperationButton {
     op: Operator,
     value: usize,
@@ -61,7 +62,7 @@ impl OperationButton {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReplaceButton {
     from: usize,
     to: usize,
@@ -77,7 +78,7 @@ impl ReplaceButton {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OctalButton;
 
 impl OctalButton {
@@ -86,7 +87,7 @@ impl OctalButton {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackspaceButton;
 
 impl BackspaceButton {
@@ -167,7 +168,37 @@ impl Day for Day05 {
 
     type Output2 = usize;
 
-    fn part_2(_input: &Self::Input) -> Self::Output2 {
-        unimplemented!("part_2")
+    fn part_2(input: &Self::Input) -> Self::Output2 {
+        // simple BFS
+        let mut seen = BTreeSet::from_iter([0]);
+        let mut candidates: VecDeque<_> = input.iter().copied().map(|b| (b, 0)).collect();
+        while let Some((button, screen)) = candidates.pop_front() {
+            let new = button.apply(screen);
+            if !seen.contains(&new) {
+                seen.insert(new);
+                for next in input.iter().copied() {
+                    // if the button didn't have an effect, no need to try it again
+                    if new == screen && next == button {
+                        continue;
+                    }
+                    candidates.push_back((next, new));
+                }
+            }
+        }
+        seen.into_iter().sum()
+    }
+}
+
+#[cfg(test)]
+#[expect(const_item_mutation)]
+mod tests {
+    use super::*;
+
+    const INPUT: &str = "[9] [*9] [/2] [1->9] [oct] [bksp]";
+
+    #[test]
+    fn test_part2() {
+        let parsed = Day05::parser(&mut INPUT).unwrap();
+        assert_eq!(Day05::part_2(&parsed), 35332647);
     }
 }
