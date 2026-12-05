@@ -1,7 +1,6 @@
 use std::fmt;
 
 use anyhow::bail;
-use itertools::{Itertools, repeat_n};
 use winnow::{
     Parser as _, Result,
     ascii::newline,
@@ -33,17 +32,6 @@ impl fmt::Debug for Color {
             Self::Violet => write!(f, "v"),
         }
     }
-}
-
-impl Color {
-    const ALL: [Self; 6] = [
-        Self::Red,
-        Self::Orange,
-        Self::Yellow,
-        Self::Green,
-        Self::Blue,
-        Self::Violet,
-    ];
 }
 
 impl TryFrom<char> for Color {
@@ -86,62 +74,55 @@ impl BarCode {
         &self.0[..len]
     }
 
-    fn start_mut(&mut self, len: usize) -> &mut [Option<Color>] {
-        &mut self.0[..len]
-    }
-
     fn rest(&self, len: usize) -> &[Option<Color>] {
         &self.0[len..]
     }
 
-    fn unknowns(&self, len: usize) -> usize {
-        self.start(len).iter().filter(|x| x.is_none()).count()
-    }
-
-    fn instructions(&self) -> usize {
-        for len in 1..self.len() {
-            let unknowns = self.unknowns(len);
-            if unknowns == 0 && self.is_valid(len) {
-                return len;
-            } else if unknowns == 0 {
-                continue;
-            }
-            for comb in repeat_n(Color::ALL.iter().copied(), unknowns).multi_cartesian_product() {
-                let mut candidate = self.clone();
-                candidate.fill_to_length(len, &comb);
-                if candidate.is_valid(len) {
-                    return len;
-                }
-            }
-        }
-        self.len()
-    }
-
-    fn fill_to_length(&mut self, len: usize, comb: &[Color]) {
-        let mut i = 0;
-        for pos in self.start_mut(len) {
-            if pos.is_none() {
-                *pos = Some(comb[i]);
-                i += 1;
-            }
-        }
-    }
-
     fn is_valid(&self, len: usize) -> bool {
-        for (start, rest) in self.start(len).iter().cycle().zip(self.rest(len).iter()) {
-            if rest.is_none() {
-                continue;
+        let rest = self.rest(len);
+        for (i, c) in self.start(len).iter().enumerate() {
+            let others = rest
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| j % len == i)
+                .map(|(_, c)| c);
+            if !is_compatible(c, others) {
+                return false;
             }
-            if start == rest {
-                continue;
-            }
-            return false;
         }
         true
     }
 
+    fn instructions(&self) -> usize {
+        let mut res = 0;
+        for len in (1..=self.len()).rev() {
+            if self.is_valid(len) {
+                res = len;
+            }
+        }
+        res
+    }
+
     fn append(&mut self, other: &mut Self) {
         self.0.append(&mut other.0);
+    }
+}
+
+fn is_compatible<'a>(
+    color: &'a Option<Color>,
+    mut others: impl Iterator<Item = &'a Option<Color>>,
+) -> bool {
+    match color {
+        Some(c) => others.all(|other| match (c, other) {
+            (_, None) => true,
+            (c1, Some(c2)) => c1 == c2,
+        }),
+        None => {
+            let Some(first) = others.next() else {
+                return true;
+            };
+            is_compatible(first, others)
+        }
     }
 }
 
@@ -175,9 +156,7 @@ impl Day for Day04 {
         for mut other in input.iter().skip(1).cloned() {
             barcode.append(&mut other);
         }
-        // dbg!(&barcode);
-        // barcode.instructions()
-        0
+        barcode.instructions()
     }
 }
 
@@ -193,15 +172,73 @@ o??v???y
 ??b?????
 ???";
 
+    const INPUT2: &str = "rro??
+?g
+?g???
+??r?????
+??g?
+??
+yy?v?o
+???v
+b?g??
+?y??v?or
+????r?o
+??
+?????
+?r??v?r";
+
     #[test]
     fn test_part1() {
         let parsed = Day04::parser(&mut INPUT).unwrap();
         assert_eq!(Day04::part_1(&parsed), 16);
     }
 
-    // #[test]
-    // fn test_part2() {
-    //     let parsed = Day04::parser(&mut INPUT).unwrap();
-    //     assert_eq!(Day04::part_2(&parsed), 33);
-    // }
+    #[test]
+    fn test_part2() {
+        let parsed = Day04::parser(&mut INPUT2).unwrap();
+        assert_eq!(Day04::part_2(&parsed), 16);
+    }
+
+    #[test]
+    fn test_is_compatible() {
+        assert!(is_compatible(
+            &Some(Color::Red),
+            [Some(Color::Red), Some(Color::Red)].iter()
+        ));
+        assert!(is_compatible(
+            &Some(Color::Red),
+            [Some(Color::Red), None].iter()
+        ));
+        assert!(is_compatible(
+            &Some(Color::Red),
+            [None, Some(Color::Red), None].iter()
+        ));
+        assert!(is_compatible(&None, [Some(Color::Blue)].iter()));
+        assert!(is_compatible(&None, [Some(Color::Blue), None].iter()));
+        assert!(is_compatible(
+            &None,
+            [Some(Color::Blue), None, Some(Color::Blue)].iter()
+        ));
+        assert!(!is_compatible(
+            &Some(Color::Red),
+            [None, Some(Color::Red), None, Some(Color::Blue)].iter()
+        ));
+        assert!(!is_compatible(
+            &Some(Color::Red),
+            [Some(Color::Blue)].iter()
+        ));
+        assert!(!is_compatible(
+            &None,
+            [Some(Color::Blue), None, Some(Color::Red)].iter()
+        ));
+    }
+
+    #[test]
+    fn test_is_valid2() {
+        let parsed = Day04::parser(&mut INPUT).unwrap();
+        for barcode in parsed {
+            assert!(barcode.is_valid(barcode.len()));
+            assert!(barcode.is_valid(barcode.instructions()));
+        }
+    }
 }
