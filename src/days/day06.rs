@@ -1,10 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::BTreeMap;
 
 use itertools::Itertools;
-use petgraph::{
-    algo::astar,
-    graph::{NodeIndex, UnGraph},
-};
+use petgraph::graph::UnGraph;
 use winnow::{
     Parser as _, Result,
     ascii::{dec_uint, newline},
