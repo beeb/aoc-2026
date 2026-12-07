@@ -1,5 +1,12 @@
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt,
+};
 
+use good_lp::{
+    ProblemVariables, Solution, SolverModel, Variable, constraint, default_solver, variable,
+    variables,
+};
 use winnow::{
     Parser as _, Result,
     ascii::{alpha1, dec_int, line_ending},
@@ -114,6 +121,17 @@ fn parse_instruction(input: &mut &str) -> Result<Instruction> {
     .parse_next(input)
 }
 
+/// Add two variables for location.x and location.y
+fn add_vars(
+    variables: &mut HashMap<String, (Variable, Variable)>,
+    problem: &mut ProblemVariables,
+    name: &str,
+) -> (Variable, Variable) {
+    *variables
+        .entry(name.to_string())
+        .or_insert_with(|| (problem.add(variable()), problem.add(variable())))
+}
+
 pub struct Day07;
 
 impl Day for Day07 {
@@ -160,10 +178,46 @@ impl Day for Day07 {
         format!("{}", locations.get("SHOVEL").unwrap())
     }
 
-    type Output2 = usize;
+    type Output2 = String;
 
-    fn part_2(_input: &Self::Input) -> Self::Output2 {
-        unimplemented!("part_2")
+    fn part_2(input: &Self::Input) -> Self::Output2 {
+        let mut problem = variables!();
+        let mut variables = HashMap::new();
+        let mut constraints = Vec::new();
+        for instr in input {
+            match instr {
+                Instruction::At(at) => {
+                    let (x, y) = add_vars(&mut variables, &mut problem, &at.loc);
+                    constraints.push(constraint!(x == at.pos.x as f64));
+                    constraints.push(constraint!(y == at.pos.y as f64));
+                }
+                Instruction::Offset(offset) => {
+                    let (loc_x, loc_y) = add_vars(&mut variables, &mut problem, &offset.loc);
+                    let (from_x, from_y) = add_vars(&mut variables, &mut problem, &offset.from);
+                    constraints.push(constraint!(loc_x == from_x + offset.dx as f64));
+                    constraints.push(constraint!(loc_y == from_y + offset.dy as f64));
+                }
+                Instruction::Between(between) => {
+                    let (loc_x, loc_y) = add_vars(&mut variables, &mut problem, &between.loc);
+                    let (a_x, a_y) = add_vars(&mut variables, &mut problem, &between.a);
+                    let (b_x, b_y) = add_vars(&mut variables, &mut problem, &between.b);
+                    constraints.push(constraint!(2 * loc_x == a_x + b_x));
+                    constraints.push(constraint!(2 * loc_y == a_y + b_y));
+                }
+            }
+        }
+        let (x, y) = variables.get("X").unwrap();
+        let solution = problem
+            .minimise(0)
+            .using(default_solver)
+            .with_all(constraints)
+            .solve()
+            .unwrap();
+        format!(
+            "{},{}",
+            solution.value(*x).round(),
+            solution.value(*y).round()
+        )
     }
 }
 
