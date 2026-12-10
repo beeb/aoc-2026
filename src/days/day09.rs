@@ -1,4 +1,5 @@
 use std::{
+    array,
     collections::{BTreeMap, VecDeque},
     fmt,
     ops::{Deref, DerefMut},
@@ -119,57 +120,25 @@ pub struct Pos {
 }
 
 impl Pos {
+    fn step(self, (dx, dy): (isize, isize)) -> Option<Self> {
+        Some(Pos {
+            x: self.x.checked_add_signed(dx)?,
+            y: self.y.checked_add_signed(dy)?,
+        })
+    }
+
     fn damaged_neighbors(self, grid: &Grid) -> Vec<Self> {
-        let mut out = Vec::new();
-        for (dx, dy) in DIRS {
-            let Some(x) = self.x.checked_add_signed(dx) else {
-                continue;
-            };
-            let Some(y) = self.y.checked_add_signed(dy) else {
-                continue;
-            };
-            let Some(Tile::Trace(TraceTile::Damaged)) = grid.get(&(x, y).into()) else {
-                continue;
-            };
-            out.push(Pos { x, y });
-        }
-        out
+        (DIRS.into_iter())
+            .filter_map(|d| self.step(d))
+            .filter(|p| grid.get(p) == Some(&Tile::Trace(TraceTile::Damaged)))
+            .collect()
     }
 
-    fn neighbors(self, grid: &Grid) -> [Option<&Tile>; 4] {
-        let mut out = [None; 4];
-        for (i, (dx, dy)) in DIRS.into_iter().enumerate() {
-            let Some(x) = self.x.checked_add_signed(dx) else {
-                continue;
-            };
-            let Some(y) = self.y.checked_add_signed(dy) else {
-                continue;
-            };
-            out[i] = grid.get(&(x, y).into());
-        }
-        out
-    }
-
-    fn connected_neighbors(self, trace: TraceTile) -> [Pos; 2] {
-        let (dx1, dy1, dx2, dy2) = match trace {
-            TraceTile::Damaged => panic!(),
-            TraceTile::Horizontal => (-1, 0, 1, 0),
-            TraceTile::Vertical => (0, -1, 0, 1),
-            TraceTile::TopRight => (0, -1, 1, 0),
-            TraceTile::TopLeft => (0, -1, -1, 0),
-            TraceTile::BottomRight => (0, 1, 1, 0),
-            TraceTile::BottomLeft => (0, 1, -1, 0),
-        };
-        [
-            Pos {
-                x: self.x.strict_add_signed(dx1),
-                y: self.y.strict_add_signed(dy1),
-            },
-            Pos {
-                x: self.x.strict_add_signed(dx2),
-                y: self.y.strict_add_signed(dy2),
-            },
-        ]
+    /// The neighbors that `trace` connects to
+    fn connected_neighbors(self, trace: TraceTile) -> impl Iterator<Item = Pos> {
+        (DIRS.into_iter().zip(trace.connections()))
+            .filter(|&(_, connected)| connected)
+            .map(move |(d, _)| self.step(d).expect("trace points outside the grid"))
     }
 
     fn infer(self, grid: &Grid) -> Option<TraceTile> {
@@ -177,26 +146,21 @@ impl Pos {
     }
 
     fn possible_traces(self, grid: &Grid) -> impl Iterator<Item = TraceTile> {
-        let connection_required = self.connection_required(grid);
+        let required = self.connection_required(grid);
         TRACES.into_iter().filter(move |trace| {
-            (trace.connections().into_iter().zip(&connection_required)).all(
-                |(has_connection, needs_connection)| {
-                    needs_connection.is_none_or(|n| n == has_connection)
-                },
-            )
+            (trace.connections().into_iter().zip(required))
+                .all(|(has, needs)| needs.is_none_or(|n| n == has))
         })
     }
 
     /// For each side, whether a connection is required (`Some(true)`) or
     /// forbidden (`Some(false)`) or unknown (`None`).
-    fn connection_required(self, grid: &Grid) -> Vec<Option<bool>> {
-        (self.neighbors(grid).into_iter().zip([2, 3, 0, 1]))
-            .map(|(n, opposite)| match n {
-                Some(Tile::Trace(TraceTile::Damaged)) => None,
-                Some(Tile::Trace(t)) => Some(t.connections()[opposite]),
-                Some(Tile::Obstruction) | None => Some(false),
-            })
-            .collect()
+    fn connection_required(self, grid: &Grid) -> [Option<bool>; 4] {
+        array::from_fn(|i| match self.step(DIRS[i]).and_then(|p| grid.get(&p)) {
+            Some(Tile::Trace(TraceTile::Damaged)) => None,
+            Some(Tile::Trace(t)) => Some(t.connections()[(i + 2) % 4]),
+            Some(Tile::Obstruction) | None => Some(false),
+        })
     }
 
     fn position_factor(&self) -> usize {
@@ -204,32 +168,21 @@ impl Pos {
     }
 }
 
-impl From<(usize, usize)> for Pos {
-    fn from(value: (usize, usize)) -> Self {
-        Self {
-            x: value.0,
-            y: value.1,
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct Grid(BTreeMap<Pos, Tile>);
 
 impl Grid {
-    fn fill_part1(&mut self) {
-        self.fill(self.damaged());
-    }
-
-    fn fill_part2(&mut self) {
-        *self = self.clone().solve().expect("no single loop found");
-    }
-
     fn damaged(&self) -> Vec<Pos> {
         (self.iter())
             .filter(|(_, t)| matches!(t, Tile::Trace(TraceTile::Damaged)))
             .map(|(&pos, _)| pos)
             .collect()
+    }
+
+    fn score(&self) -> usize {
+        (self.iter())
+            .map(|(pos, tile)| pos.position_factor() * tile.base_time())
+            .sum()
     }
 
     fn total_traces(&self) -> usize {
@@ -315,7 +268,10 @@ impl Grid {
         let Some(&Tile::Trace(tile)) = self.get(&pos) else {
             return false;
         };
-        let (mut prev, mut cur) = (pos, pos.connected_neighbors(tile)[0]);
+        let Some(mut cur) = pos.connected_neighbors(tile).next() else {
+            return false;
+        };
+        let mut prev = pos;
         let mut len = 1;
         while cur != pos {
             let Some(&Tile::Trace(t)) = self.get(&cur) else {
@@ -324,8 +280,8 @@ impl Grid {
             if t == TraceTile::Damaged {
                 return false;
             }
-            let [a, b] = cur.connected_neighbors(t);
-            (prev, cur) = (cur, if a == prev { b } else { a });
+            let next = cur.connected_neighbors(t).find(|&n| n != prev).unwrap();
+            (prev, cur) = (cur, next);
             len += 1;
         }
         len < self.total_traces()
@@ -336,7 +292,7 @@ impl fmt::Debug for Grid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for y in 0..GRID_SIZE {
             for x in 0..GRID_SIZE {
-                write!(f, "{}", self.0.get(&(x, y).into()).unwrap())?;
+                write!(f, "{}", self.0.get(&Pos { x, y }).unwrap())?;
             }
             writeln!(f)?;
         }
@@ -372,7 +328,7 @@ impl Day for Day09 {
         let mut out = BTreeMap::new();
         for (y, row) in grid.into_iter().enumerate() {
             for (x, tile) in row.into_iter().enumerate() {
-                out.insert((x, y).into(), tile);
+                out.insert(Pos { x, y }, tile);
             }
         }
         Ok(Grid(out))
@@ -382,21 +338,16 @@ impl Day for Day09 {
 
     fn part_1(input: &Self::Input) -> Self::Output1 {
         let mut grid = input.clone();
-        grid.fill_part1();
-        grid.iter()
-            .map(|(pos, tile)| pos.position_factor() * tile.base_time())
-            .sum()
+        grid.fill(grid.damaged());
+        grid.score()
     }
 
     type Output2 = usize;
 
     fn part_2(input: &Self::Input) -> Self::Output2 {
         let mut grid = input.clone();
-        grid.fill_part1();
-        grid.fill_part2();
-        grid.iter()
-            .map(|(pos, tile)| pos.position_factor() * tile.base_time())
-            .sum()
+        grid.fill(grid.damaged());
+        grid.solve().expect("no single loop found").score()
     }
 }
 
