@@ -7,6 +7,7 @@ edition = "2024"
 anyhow = "1.0.93"
 chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
+derive_more = { version = "2.1.1", features = ["debug", "display"] }
 good_lp = { version = "1.15.3", default-features = false, features = ["microlp"] }
 itertools = "0.15"
 pathfinding = "4.17.0"
