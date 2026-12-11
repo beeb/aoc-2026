@@ -1,3 +1,4 @@
+use itertools::Itertools;
 use pathfinding::{directed::astar::astar, grid::Grid};
 use winnow::{
     Parser as _, Result,
@@ -7,6 +8,8 @@ use winnow::{
 };
 
 use crate::days::Day;
+
+const DIRS: [(isize, isize); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct Robot {
@@ -53,6 +56,39 @@ impl Region {
             res += len;
         }
         res
+    }
+
+    fn find_paths_broadcast(&self) -> usize {
+        let (_, len) = astar(
+            &self.robots.iter().map(|r| r.pos()).collect_vec(),
+            |pos| {
+                DIRS.map(|(dx, dy)| {
+                    let next = pos
+                        .iter()
+                        .map(|&(x, y)| {
+                            let n = (x.wrapping_add_signed(dx), y.wrapping_add_signed(dy));
+                            if self.grid.has_vertex(n) { n } else { (x, y) }
+                        })
+                        .collect_vec();
+
+                    (next, 1)
+                })
+            },
+            |pos| {
+                pos.iter()
+                    .enumerate()
+                    .map(|(i, p)| self.grid.distance(*p, self.shelters[i].pos()))
+                    .max()
+                    .unwrap()
+            },
+            |pos| {
+                pos.iter()
+                    .enumerate()
+                    .all(|(i, p)| p == &self.shelters[i].pos())
+            },
+        )
+        .unwrap();
+        len
     }
 }
 
@@ -106,7 +142,30 @@ impl Day for Day10 {
 
     type Output2 = usize;
 
-    fn part_2(_input: &Self::Input) -> Self::Output2 {
-        unimplemented!("part_2")
+    fn part_2(input: &Self::Input) -> Self::Output2 {
+        input
+            .iter()
+            .map(|region| region.find_paths_broadcast())
+            .product()
+    }
+}
+
+#[cfg(test)]
+#[expect(const_item_mutation)]
+mod tests {
+    use super::*;
+
+    const INPUT: &str = "###################
+#@#...#@....#@....#
+#.#.#.#.###.#.#####
+#...#.#.#.#.#.#...#
+#.#####.#.#.#.#.#.#
+#....S#...#S#...#S#
+###################";
+
+    #[test]
+    fn test_part2() {
+        let parsed = Day10::parser(&mut INPUT).unwrap();
+        assert_eq!(Day10::part_2(&parsed), 21);
     }
 }
