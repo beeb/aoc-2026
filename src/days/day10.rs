@@ -1,5 +1,8 @@
 use itertools::Itertools;
-use pathfinding::{directed::astar::astar, grid::Grid};
+use pathfinding::{
+    directed::{astar::astar, dijkstra::dijkstra_all},
+    grid::Grid,
+};
 use winnow::{
     Parser as _, Result,
     ascii::newline,
@@ -59,6 +62,16 @@ impl Region {
     }
 
     fn find_paths_broadcast(&self) -> usize {
+        // use real path distance to each shelter for the lower bounds in A*
+        let dists = self
+            .shelters
+            .iter()
+            .map(|s| {
+                dijkstra_all(&s.pos(), |p| {
+                    self.grid.neighbours(*p).into_iter().map(|n| (n, 1))
+                })
+            })
+            .collect_vec();
         let (_, len) = astar(
             &self.robots.iter().map(|r| r.pos()).collect_vec(),
             |pos| {
@@ -77,7 +90,7 @@ impl Region {
             |pos| {
                 pos.iter()
                     .enumerate()
-                    .map(|(i, p)| self.grid.distance(*p, self.shelters[i].pos()))
+                    .map(|(i, p)| dists[i].get(p).map_or(0, |&(_, d)| d))
                     .max()
                     .unwrap()
             },
