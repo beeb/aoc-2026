@@ -81,12 +81,7 @@ impl BarCode {
     fn is_valid(&self, len: usize) -> bool {
         let rest = self.rest(len);
         for (i, c) in self.start(len).iter().enumerate() {
-            let others = rest
-                .iter()
-                .enumerate()
-                .filter(|(j, _)| j % len == i)
-                .map(|(_, c)| c);
-            if !is_compatible(c, others) {
+            if !is_compatible(c, rest.iter().skip(i).step_by(len)) {
                 return false;
             }
         }
@@ -94,13 +89,9 @@ impl BarCode {
     }
 
     fn instructions(&self) -> usize {
-        let mut res = 0;
-        for len in (1..=self.len()).rev() {
-            if self.is_valid(len) {
-                res = len;
-            }
-        }
-        res
+        (1..=self.len())
+            .find(|&len| self.is_valid(len))
+            .unwrap_or_default()
     }
 
     fn append(&mut self, other: &mut Self) {
